@@ -164,7 +164,7 @@ object PartnerAccounts {
 
 /** Who called the authenticator. */
 internal enum class Caller {
-    /** This app, or an app signed with the same key (a sibling). */
+    /** This app, or a suite app by its certificate (a sibling, [Signers]). */
     Sibling,
 
     /** A package in [Partners.packages] of another signature: public profile only. */
@@ -179,6 +179,7 @@ internal enum class Caller {
             if (uid == Process.myUid()) return Sibling
             val pm = context.packageManager
             if (pm.checkSignatures(Process.myUid(), uid) == PackageManager.SIGNATURE_MATCH) return Sibling
+            if (Signers(context).trustedUid(uid)) return Sibling
             val packages = pm.getPackagesForUid(uid).orEmpty()
             return if (packages.any { it in Partners.packages }) Partner else Other
         }

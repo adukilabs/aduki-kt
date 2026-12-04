@@ -24,15 +24,14 @@ import kotlin.coroutines.resume
 
 /**
  * Callers decides who may use a [SuiteBrokerService]: the calling uid must
- * belong to a package in [packages] that is signed with the **same
- * certificate as this app** (`PackageManager.checkSignatures`, which must
- * say `SIGNATURE_MATCH`). There is no debug or test bypass: an APK signed with
- * another key (a debug build next to a Play build) is refused, as is an
- * unknown package that declared the permission itself.
+ * belong to a package in [packages] that is one of the suite's apps by its
+ * certificate ([Signers]): signed like this app, or with a certificate the
+ * app pins (the suite's Play App Signing certificates, which differ per app).
+ * There is no debug or test bypass: an APK signed with any other key is
+ * refused, as is an unknown package that declared the permission itself.
  */
-class Callers(context: Context, packages: Collection<String>) {
+class Callers(context: Context, packages: Collection<String>, private val signers: Signers = Signers(context)) {
     private val pm: PackageManager = context.packageManager
-    private val own: String = context.packageName
     private val allowed: Set<String> = packages.toSet()
 
     /** The package calling as [uid] if it is admitted, else null. */
@@ -41,9 +40,11 @@ class Callers(context: Context, packages: Collection<String>) {
         return names.firstOrNull { it in allowed && same(it) }
     }
 
-    /** True when [pkg] is installed and signed like this app. */
-    fun same(pkg: String): Boolean =
-        runCatching { pm.checkSignatures(pkg, own) == PackageManager.SIGNATURE_MATCH }.getOrDefault(false)
+    /** True when [pkg] is installed and signed like this app or with a pinned certificate. */
+    fun same(pkg: String): Boolean = signers.trusted(pkg)
+
+    /** True when this app can bind to [pkg]'s broker ([Signers.bindable]). */
+    fun bindable(pkg: String): Boolean = signers.bindable(pkg)
 }
 
 /**
@@ -57,14 +58,16 @@ class Callers(context: Context, packages: Collection<String>) {
  * Subclass it once in the app and declare it exported, protected by the
  * publisher's signature permission:
  * ```xml
- * <permission android:name="pro.aduki.permission.ACCOUNT_ACCESS" android:protectionLevel="signature" />
+ * <permission android:name="pro.aduki.permission.ACCOUNT_ACCESS"
+ *     android:protectionLevel="signature|knownSigner" android:knownCerts="@array/aduki_suite_certs" />
+ * <meta-data android:name="pro.aduki.suite.CERTS" android:resource="@array/aduki_suite_certs" />
  * <service android:name=".Broker" android:exported="true"
  *     android:permission="pro.aduki.permission.ACCOUNT_ACCESS">
  *     <intent-filter><action android:name="pro.aduki.action.ACCOUNT_BROKER" /></intent-filter>
  * </service>
  * ```
  * Every call is also checked with [Callers]: the caller's package must be in
- * [packages] and signed with this app's certificate.
+ * [packages] and signed like this app or with a pinned certificate ([Signers]).
  */
 abstract class SuiteBrokerService : Service() {
 
@@ -191,7 +194,7 @@ abstract class SuiteBrokerService : Service() {
  * SuiteBroker is the caller side of the broker: it asks signed-in sibling
  * apps, one after another, for a code bound to this app's DPoP key and
  * redeems it with that key. Siblings are bound only if installed and signed
- * with this app's certificate ([Callers.same]).
+ * like this app or with a pinned certificate ([Callers.same]).
  *
  * [packages] are the suite's apps (this app is skipped).
  */
@@ -237,8 +240,8 @@ class SuiteBroker(
     suspend fun providers(hex: String): List<String> =
         installed().filter { pkg -> call(pkg, SuiteBrokerService.PING, hex, "")?.let { it.status == SuiteBrokerService.OK && it.flag } == true }
 
-    /** The installed siblings signed like this app (bound or not). */
-    fun installed(): List<String> = siblings.filter { link.has(it) && callers.same(it) }
+    /** The installed siblings this app can bind to: signed alike, or pinned from Android 12 (bound or not). */
+    fun installed(): List<String> = siblings.filter { link.has(it) && callers.bindable(it) }
 
     /**
      * Opens this app's session of [hex] with a code from a sibling: each

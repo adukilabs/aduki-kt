@@ -99,6 +99,41 @@ class BrokerTest {
     }
 
     @Test
+    fun aSiblingWithItsOwnPlayKeyIsAdmittedOnlyWhenItsCertificateIsPinned() {
+        val play = Signature(ByteArray(64) { 5 })
+        install(CONTACTS, 20_004, play)
+        install("com.other.app", 20_005, play)
+        val pin = Signers.sha256(play.toByteArray()).chunked(2).joinToString(":").uppercase()
+
+        assertNull("another key, not pinned: refused", Callers(context, listOf(MAIL, CALENDAR, CONTACTS)).admit(20_004))
+        val pinned = Callers(context, listOf(MAIL, CALENDAR, CONTACTS), Signers(context, listOf(pin)))
+        assertEquals("a pinned Play certificate (colons, upper case) is admitted", CONTACTS, pinned.admit(20_004))
+        assertEquals("the same certificate still admits a sibling", CALENDAR, pinned.admit(20_001))
+        assertNull("a pinned certificate does not admit a package outside the suite", pinned.admit(20_005))
+        assertNull("the debug key is not pinned", pinned.admit(20_002))
+        assertTrue(Signers(context, listOf(pin)).trustedUid(20_004))
+        assertTrue("from Android 12 a pinned sibling can be bound", Signers(context, listOf(pin)).bindable(CONTACTS))
+    }
+
+    @Test
+    @Config(sdk = [30])
+    fun belowAndroid12APinnedSiblingIsTrustedButNotBound() {
+        val play = Signature(ByteArray(64) { 5 })
+        install(CONTACTS, 20_004, play)
+        val signers = Signers(context, listOf(Signers.sha256(play.toByteArray())))
+        assertTrue("the authenticator still trusts it", signers.trusted(CONTACTS))
+        assertTrue("no knownSigner permission before Android 12, so no binding", !signers.bindable(CONTACTS))
+        assertTrue("a sibling signed alike is still bound", signers.bindable(CALENDAR))
+    }
+
+    @Test
+    fun aPinIsSixtyFourHexCharacters() {
+        assertEquals("cd320381", Signers.digest("CD:32:03:81:" + "00:".repeat(27) + "00")?.take(8))
+        assertNull(Signers.digest("CD:32:03"))
+        assertNull(Signers.digest("zz" + "0".repeat(62)))
+    }
+
+    @Test
     fun aSignatureMismatchIsRefusedBeforeTheAppIsAsked() {
         val controller = Robolectric.buildService(Provider::class.java).create()
         val service = controller.get()
