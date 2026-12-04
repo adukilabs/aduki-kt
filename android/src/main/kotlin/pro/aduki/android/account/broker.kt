@@ -60,16 +60,24 @@ class Callers(context: Context, packages: Collection<String>, private val signer
  * without the caller's key.
  *
  * Subclass it once in the app and declare it exported, protected by the
- * publisher's signature permission:
+ * app's **own** signature permission ([permissionOf]). Android lets only one
+ * package declare a permission name, so each app declares
+ * `<its package>.permission.ACCOUNT_ACCESS` and requests every sibling's:
  * ```xml
- * <permission android:name="pro.aduki.permission.ACCOUNT_ACCESS"
- *     android:protectionLevel="signature|knownSigner" android:knownCerts="@array/aduki_suite_certs" />
+ * <permission android:name="${applicationId}.permission.ACCOUNT_ACCESS"
+ *     android:protectionLevel="signature|knownSigner" android:knownCerts="@array/aduki_suite_certs"
+ *     tools:targetApi="s" />
+ * <uses-permission android:name="pro.aduki.mail.permission.ACCOUNT_ACCESS" />
+ * <uses-permission android:name="pro.aduki.calendar.permission.ACCOUNT_ACCESS" />
+ * <uses-permission android:name="pro.aduki.contacts.permission.ACCOUNT_ACCESS" />
  * <meta-data android:name="pro.aduki.suite.CERTS" android:resource="@array/aduki_suite_certs" />
  * <service android:name=".Broker" android:exported="true"
- *     android:permission="pro.aduki.permission.ACCOUNT_ACCESS">
+ *     android:permission="${applicationId}.permission.ACCOUNT_ACCESS">
  *     <intent-filter><action android:name="pro.aduki.action.ACCOUNT_BROKER" /></intent-filter>
  * </service>
  * ```
+ * A permission declared by an app installed later is granted to the apps
+ * already installed that request it, so the install order does not matter.
  * Every call is also checked with [Callers]: the caller's package must be in
  * [packages] and signed like this app or with a pinned certificate ([Signers]).
  */
@@ -176,8 +184,24 @@ abstract class SuiteBrokerService : Service() {
         /** The intent action of the broker service. */
         const val ACTION = "pro.aduki.action.ACCOUNT_BROKER"
 
-        /** The signature permission that protects it (declared by the app). */
+        /**
+         * One permission name shared by every app. Android lets only one
+         * package declare a name, so a second suite app that declares it fails
+         * to install (`INSTALL_FAILED_DUPLICATE_PERMISSION`). The SDK never read it.
+         */
+        @Deprecated(
+            "Each app declares its own permission: use permissionOf(packageName)",
+            ReplaceWith("SuiteBrokerService.permissionOf(packageName)")
+        )
         const val PERMISSION = "pro.aduki.permission.ACCOUNT_ACCESS"
+
+        /**
+         * The signature permission that protects the broker of [packageName]:
+         * `<packageName>.permission.ACCOUNT_ACCESS`, declared by that app only
+         * (the name must be unique per package) and requested by its siblings.
+         */
+        @JvmStatic
+        fun permissionOf(packageName: String): String = "$packageName.permission.ACCOUNT_ACCESS"
 
         internal const val DESCRIPTOR = "pro.aduki.android.account.SuiteBroker"
         internal const val PING = IBinder.FIRST_CALL_TRANSACTION

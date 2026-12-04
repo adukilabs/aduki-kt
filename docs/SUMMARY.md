@@ -20,6 +20,8 @@
 - [OIDC Client](auth/oidc.md)
 - [Account Center & Unlock](auth/center.md)
 - [Suite sign-in & Accounts Center](auth/suite.md)
+  - [Checking differently signed apps](auth/suite-signers.md)
+  - [Shared sign-in below Android 12 (design note)](auth/suite-below-12.md)
 - [Partner apps (accounts on the device)](auth/partners.md)
 - [Passkeys](auth/passkeys.md)
 - [API Keys](auth/keys.md)

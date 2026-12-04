@@ -81,23 +81,39 @@ class Broker : SuiteBrokerService() {
 
 When an account leaves the device (`AccountsCenter.removeFromDevice`, `signOutDevice`), the siblings are told before its entry goes, and each is waited for: `signedOut(group)`, then `removed(hex)` (0.8.1). `removed` also reaches a sibling whose session of the account is in another device group (it signed in with a password). `SuiteBroker.removed(hex)` returns the siblings that confirmed; a sibling on 0.8.0 does not know the call and is left out, so the app may tell it another way.
 
+Each app declares **its own** permission, `<its package>.permission.ACCOUNT_ACCESS`, protects its broker with it, and requests every sibling's:
+
 ```xml
-<permission android:name="pro.aduki.permission.ACCOUNT_ACCESS"
+<permission android:name="${applicationId}.permission.ACCOUNT_ACCESS"
     android:protectionLevel="signature|knownSigner" android:knownCerts="@array/suite_certs"
     tools:targetApi="s" />
-<meta-data android:name="pro.aduki.suite.CERTS" android:resource="@array/suite_certs" />
-<uses-permission android:name="pro.aduki.permission.ACCOUNT_ACCESS" />
-<service android:name=".Broker" android:exported="true"
-    android:permission="pro.aduki.permission.ACCOUNT_ACCESS">
-    <intent-filter><action android:name="pro.aduki.action.ACCOUNT_BROKER" /></intent-filter>
-</service>
+<uses-permission android:name="pro.aduki.mail.permission.ACCOUNT_ACCESS" />
+<uses-permission android:name="pro.aduki.calendar.permission.ACCOUNT_ACCESS" />
+<uses-permission android:name="pro.aduki.contacts.permission.ACCOUNT_ACCESS" />
+<queries>
+    <intent><action android:name="pro.aduki.action.ACCOUNT_BROKER" /></intent>
+</queries>
+
+<application>
+    <meta-data android:name="pro.aduki.suite.CERTS" android:resource="@array/suite_certs" />
+    <service android:name=".Broker" android:exported="true"
+        android:permission="${applicationId}.permission.ACCOUNT_ACCESS">
+        <intent-filter><action android:name="pro.aduki.action.ACCOUNT_BROKER" /></intent-filter>
+    </service>
+</application>
 ```
+
+- **A permission name is unique per package.** Android lets only one package declare a name, whatever its certificate: a second app declaring the same one fails to install with `INSTALL_FAILED_DUPLICATE_PERMISSION`. Earlier versions of these docs named one shared `pro.aduki.permission.ACCOUNT_ACCESS`; with it, only the first suite app installed stayed (adukilabs/suite#346). `SuiteBrokerService.PERMISSION` is deprecated.
+- **Install order does not matter.** A permission declared by an app installed later is granted to the apps already installed that request it, so a `<uses-permission>` for a sibling that is not installed yet is harmless.
+- `SuiteBrokerService.permissionOf(packageName)` returns `"$packageName.permission.ACCOUNT_ACCESS"`, for code that needs the name (a `sendBroadcast` receiver permission, a check), instead of building the string by hand.
 
 Every call goes through `Callers`. The calling uid must belong to a package in `packages`, and it must be signed like this app (`SIGNATURE_MATCH`) or with a certificate pinned in `pro.aduki.suite.CERTS` (1.0.3, `Signers`). There is no debug bypass: a debug-signed APK next to a Play-signed one is refused.
 
 ### Play App Signing
 
 Play gives each app its own signing key, so Play installs of the suite never match each other's signature. Each app lists the suite's Play certificates (SHA-256) in a string array, used twice: as the `knownCerts` of `ACCOUNT_ACCESS` (Android 12 and later grant the permission to those signers), and as `pro.aduki.suite.CERTS`, which `Signers` reads for callers and for `SuiteBroker.installed()`. Below Android 12 the system grants the permission only to the same signature, so pinned siblings are trusted as callers but cannot be bound there.
+
+Below Android 12 there is therefore no shared sign-in between apps with different keys: see [Shared sign-in below Android 12](suite-below-12.md).
 
 A digest is hex, any case, with or without colons. Listing an extra certificate admits nobody, because only its key holder can sign with it, so keep every value Play shows for an app rather than guessing which one devices receive.
 
@@ -115,6 +131,8 @@ aduki: suite app pro.aduki.contacts was refused as a broker caller; it is signed
 
 It is written when `Callers` refuses a suite package, when `installed()` skips an installed sibling it does not trust, and when `bindService` throws `SecurityException` (the sibling's `knownCerts` do not list this app). Add the named digest to the list of the app that refused.
 
+To check a build where the apps are signed with different keys (a Play internal-testing release), follow [Checking differently signed apps](suite-signers.md).
+
 Caller side:
 
 ```kotlin
@@ -128,6 +146,19 @@ when (val pull = broker.open(hex, key) { code -> Aduki.exchange(code, dpop = key
 `open` tries each installed sibling that is signed like this app. A sibling that holds no session, or a code that turns out spent, moves on to the next sibling. After a network failure the whole round is tried once more after a short pause. Only then does it return `NeedsPassword` with the reason. `providers(hex)` pings the siblings first, so a "Continue as" sheet can decide its primary button before the person taps.
 
 This SDK no longer pushes codes to siblings (the old `Accounts.offer`/`claim` path is removed). An older sibling (0.7.x) may still leave one in the account entry for this app: call `pending(hex)`, redeem it, then `settle(hex, code)`. The code is deleted only after it was redeemed or refused, and its expiry is left to Aduki ID.
+
+### Telling whether sharing can work
+
+`Accounts.siblingSharing(context, SUITE)` says whether "Continue as", a sibling's handoff code and sign-out sync can work on this device. It reads the package manager only (no bind, no network), so it is cheap enough to call on resume:
+
+| `SiblingSharing` | Meaning | The app |
+| --- | --- | --- |
+| `Available` | A sibling is signed like this app, or with a pinned certificate on Android 12 and later | offers "Continue as" (`SuiteBroker.providers` still decides which accounts) |
+| `NeedsAndroid12` | Siblings are pinned but signed with other keys, and the device runs Android 8 to 11 | hides "Continue as", asks for the password |
+| `NotPinned` | A sibling is installed, but its certificate is not in `pro.aduki.suite.CERTS` | hides it; the warning on the `pro.aduki` logger names the missing digest |
+| `NoSibling` | No other suite app is installed (or visible: `<queries>`) | hides it |
+
+With several siblings, the best case wins: one `Available` sibling is enough. `Signers(context).sharing(packageName)` gives the same answer for one sibling. `Available` covers this app's side only: the sibling's own permission must also list this app's certificate in its `knownCerts`, which this app cannot read.
 
 ## Accounts Center
 
