@@ -2,6 +2,12 @@
 
 From 1.0.0 the SDK follows semantic versioning: breaking changes only in a major release. Before 1.0.0, breaking changes could land in a minor release. The version is set by `release` in the root `build.gradle.kts` when a release is cut (see `CONTRIBUTING.md`).
 
+## 1.1.0 (2026-12-04)
+
+- **The broker permission is per app (#158).** Android lets only one package declare a permission name, so the one shared `pro.aduki.permission.ACCOUNT_ACCESS` the docs showed made every suite app after the first fail to install (`INSTALL_FAILED_DUPLICATE_PERMISSION`). Each app now declares `<its package>.permission.ACCOUNT_ACCESS`, protects its broker with it and requests each sibling's. The manifest sample in `SuiteBrokerService` and `docs/auth/suite.md` show this. `SuiteBrokerService.permissionOf(packageName)` returns the name, and `SuiteBrokerService.PERMISSION` is deprecated. The SDK never read it, so nothing else changes.
+- **`Accounts.siblingSharing(context, packages)` (#160)** says whether shared sign-in can work on this device: `Available`, `NeedsAndroid12` (pinned siblings with other keys on Android 8 to 11, where `knownSigner` does not exist), `NotPinned` or `NoSibling`. `Signers.sharing(packageName)` gives the same for one sibling. Apps hide "Continue as" unless it is `Available`. Design note for a second channel below Android 12: `docs/auth/suite-below-12.md`.
+- **Mixed-signature tests (#161):** `Signers` and `Callers` with three apps signed with three keys, pins in every form, malformed and missing pins, several certificates, a missing `pro.aduki.suite.CERTS` entry, and API 26 and 30. A checklist for checking a Play internal-testing build: `docs/auth/suite-signers.md`.
+
 ## 1.0.4 (2026-12-04)
 
 - `Signers.describe(context, packageName)`: an installed package's signing certificates as SHA-256 digests in the `knownCerts` form, for a debug screen or a support script (#159).

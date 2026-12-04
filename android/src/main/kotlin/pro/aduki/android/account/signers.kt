@@ -47,6 +47,18 @@ class Signers(context: Context, pinned: Collection<String> = pinnedOf(context)) 
     fun bindable(pkg: String): Boolean =
         same(pkg) || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && pinned(pkg))
 
+    /**
+     * Whether this app can share sign-in with [pkg] through its broker
+     * ([SiblingSharing]): not installed, signed alike, pinned (bound only from
+     * Android 12), or signed with a certificate that is not pinned.
+     */
+    fun sharing(pkg: String): SiblingSharing = when {
+        same(pkg) -> SiblingSharing.Available
+        !installed(pkg) -> SiblingSharing.NoSibling
+        pinned(pkg) -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) SiblingSharing.Available else SiblingSharing.NeedsAndroid12
+        else -> SiblingSharing.NotPinned
+    }
+
     /** True when any package of [uid] is [trusted]. */
     fun trustedUid(uid: Int): Boolean =
         (runCatching { pm.getPackagesForUid(uid) }.getOrNull() ?: emptyArray()).any(::trusted)
@@ -72,6 +84,8 @@ class Signers(context: Context, pinned: Collection<String> = pinnedOf(context)) 
 
     private fun same(pkg: String): Boolean =
         runCatching { pm.checkSignatures(pkg, own) == PackageManager.SIGNATURE_MATCH }.getOrDefault(false)
+
+    private fun installed(pkg: String): Boolean = runCatching { pm.getPackageInfo(pkg, 0) != null }.getOrDefault(false)
 
     private fun pinned(pkg: String): Boolean =
         pins.isNotEmpty() && certificates(pkg).any { sha256(it.toByteArray()) in pins }
@@ -127,4 +141,32 @@ class Signers(context: Context, pinned: Collection<String> = pinnedOf(context)) 
         internal fun sha256(bytes: ByteArray): String =
             MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
     }
+}
+
+/**
+ * Whether shared sign-in ("Continue as", a sibling's handoff code, sign-out
+ * sync) can work between this app and its siblings on this device
+ * ([Accounts.siblingSharing], [Signers.sharing]). An app hides "Continue as"
+ * unless it is [Available], instead of offering a flow that never connects.
+ */
+enum class SiblingSharing {
+    /**
+     * A sibling is signed like this app, or, from Android 12, with a pinned
+     * certificate. The sibling's own permission must also list this app's
+     * certificate in its `knownCerts`, which this app cannot check.
+     */
+    Available,
+
+    /**
+     * A sibling is pinned but signed with another key, and this device runs
+     * Android 8 to 11: the `knownSigner` permission does not exist there, so
+     * the system refuses the bind.
+     */
+    NeedsAndroid12,
+
+    /** A sibling is installed, signed with a certificate this app does not pin (`pro.aduki.suite.CERTS`). */
+    NotPinned,
+
+    /** No sibling is installed (or visible to this app). */
+    NoSibling
 }

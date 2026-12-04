@@ -508,6 +508,19 @@ class Accounts(
     }
 
     companion object {
+        /**
+         * Whether shared sign-in can work with any sibling of [packages] (the
+         * suite's apps; this app is skipped) on this device: [SiblingSharing.Available]
+         * when at least one can be bound, else the reason of the closest one
+         * ([SiblingSharing.NeedsAndroid12], then [SiblingSharing.NotPinned], then
+         * [SiblingSharing.NoSibling]). It reads the package manager only (no
+         * bind, no network); ask again on resume, as siblings come and go.
+         */
+        @JvmStatic
+        @JvmOverloads
+        fun siblingSharing(context: Context, packages: Collection<String>, signers: Signers = Signers(context)): SiblingSharing =
+            packages.filter { it != context.packageName }.map(signers::sharing).minOrNull() ?: SiblingSharing.NoSibling
+
         /** The AccountManager account type of ADK-AUTH-002 section 5.5. */
         const val TYPE = "pro.aduki.account"
 
