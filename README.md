@@ -55,13 +55,13 @@ dependencyResolutionManagement {
 ```kotlin
 // build.gradle.kts
 // Maven Central / GitHub Packages:
-implementation("pro.aduki:sdk:1.0.4")
-implementation("pro.aduki:android:1.0.4") // Android-specific features
+implementation("pro.aduki:sdk:1.1.0")
+implementation("pro.aduki:android:1.1.0") // Android-specific features
 implementation("io.objectbox:objectbox-android:5.4.2")
 
 // Or JitPack:
-// implementation("com.github.adukilabs.aduki-kt:sdk:v1.0.4")
-// implementation("com.github.adukilabs.aduki-kt:android:v1.0.4")
+// implementation("com.github.adukilabs.aduki-kt:sdk:v1.1.0")
+// implementation("com.github.adukilabs.aduki-kt:android:v1.1.0")
 
 // Sign in at Aduki ID; the 10-minute token is renewed automatically
 val client = Aduki.login(handle = "ada@aduki.me", password = password, code = code)

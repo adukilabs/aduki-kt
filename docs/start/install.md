@@ -83,12 +83,12 @@ Add the Aduki SDK to `app/build.gradle.kts`:
 ```kotlin
 dependencies {
     // Aduki SDK facade (Maven Central & GitHub Packages)
-    implementation("pro.aduki:sdk:1.0.4")
-    implementation("pro.aduki:android:1.0.4") // Android-specific features (optional)
+    implementation("pro.aduki:sdk:1.1.0")
+    implementation("pro.aduki:android:1.1.0") // Android-specific features (optional)
 
     // Or via JitPack:
-    // implementation("com.github.adukilabs.aduki-kt:sdk:v1.0.4")
-    // implementation("com.github.adukilabs.aduki-kt:android:v1.0.4")
+    // implementation("com.github.adukilabs.aduki-kt:sdk:v1.1.0")
+    // implementation("com.github.adukilabs.aduki-kt:android:v1.1.0")
 
     // ObjectBox persistence
     implementation("io.objectbox:objectbox-kotlin:5.4.2")
