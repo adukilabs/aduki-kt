@@ -2,7 +2,7 @@
 
 From 1.0.0 the SDK follows semantic versioning: breaking changes only in a major release. Before 1.0.0, breaking changes could land in a minor release. The version is set by `release` in the root `build.gradle.kts` when a release is cut (see `CONTRIBUTING.md`).
 
-## 1.0.3 (unreleased)
+## 1.0.3 (2026-12-04)
 
 - First-class partner apps (`pro.aduki.android.account.Partners`, default `com.lavernai.triviaconnect`): `Accounts.share` and new `AccountDirectory` entries also make the `pro.aduki.account` entries visible to the partner packages. A partner (another signing key) sees who is signed in, never a token.
 - `PartnerAccounts.list(context)`: the read API for partner apps that do not ship the authenticator. It returns `PartnerAccount` (hex, handle, name, personal, organisation name, photo tag) for a "Continue as …" list; call it off the main thread. Apps signed like the authenticator read the entry directly; partners ask the authenticator for the `pro.aduki.profile` token type, a JSON of those fields only.
