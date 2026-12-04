@@ -37,7 +37,9 @@ class Callers(context: Context, packages: Collection<String>, private val signer
     /** The package calling as [uid] if it is admitted, else null. */
     fun admit(uid: Int): String? {
         val names = runCatching { pm.getPackagesForUid(uid) }.getOrNull() ?: return null
-        return names.firstOrNull { it in allowed && same(it) }
+        val admitted = names.firstOrNull { it in allowed && same(it) }
+        if (admitted == null) names.filter { it in allowed }.forEach { signers.refused(it, "was refused as a broker caller") }
+        return admitted
     }
 
     /** True when [pkg] is installed and signed like this app or with a pinned certificate. */
@@ -45,6 +47,8 @@ class Callers(context: Context, packages: Collection<String>, private val signer
 
     /** True when this app can bind to [pkg]'s broker ([Signers.bindable]). */
     fun bindable(pkg: String): Boolean = signers.bindable(pkg)
+
+    internal fun refused(pkg: String, why: String) = signers.refused(pkg, why)
 }
 
 /**
@@ -241,7 +245,12 @@ class SuiteBroker(
         installed().filter { pkg -> call(pkg, SuiteBrokerService.PING, hex, "")?.let { it.status == SuiteBrokerService.OK && it.flag } == true }
 
     /** The installed siblings this app can bind to: signed alike, or pinned from Android 12 (bound or not). */
-    fun installed(): List<String> = siblings.filter { link.has(it) && callers.bindable(it) }
+    fun installed(): List<String> = siblings.filter { pkg ->
+        if (!link.has(pkg)) return@filter false
+        // a pinned sibling below Android 12 is trusted but cannot be bound: expected, not logged
+        if (!callers.same(pkg)) callers.refused(pkg, "is installed but not trusted")
+        callers.bindable(pkg)
+    }
 
     /**
      * Opens this app's session of [hex] with a code from a sibling: each
@@ -380,7 +389,9 @@ interface BrokerLink {
                     val bound = try {
                         app.bindService(intent(pkg), conn, Context.BIND_AUTO_CREATE)
                     } catch (_: SecurityException) {
-                        false // the permission is not granted: another signer
+                        // the permission is not granted: its knownCerts do not list this app's certificate
+                        Signers(app).refused(pkg, "refused the bind (ACCOUNT_ACCESS not granted to this app)")
+                        false
                     }
                     if (!bound) {
                         connection = null
