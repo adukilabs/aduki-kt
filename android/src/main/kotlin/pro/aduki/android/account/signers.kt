@@ -6,6 +6,8 @@ import android.content.pm.PackageManager
 import android.content.pm.Signature
 import android.os.Build
 import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
+import java.util.logging.Logger
 
 /**
  * Signers says whether another package is one of the suite's apps by its
@@ -19,7 +21,7 @@ import java.security.MessageDigest
  *    app lists the suite's Play certificates (SHA-256) in a string array and
  *    names it in its manifest:
  *    ```xml
- *    <meta-data android:name="pro.aduki.suite.CERTS" android:resource="@array/aduki_suite_certs" />
+ *    <meta-data android:name="pro.aduki.suite.CERTS" android:resource="@array/suite_certs" />
  *    ```
  *    The same array can be the `android:knownCerts` of the suite's
  *    `signature|knownSigner` permission (Android 12 and later).
@@ -49,6 +51,25 @@ class Signers(context: Context, pinned: Collection<String> = pinnedOf(context)) 
     fun trustedUid(uid: Int): Boolean =
         (runCatching { pm.getPackagesForUid(uid) }.getOrNull() ?: emptyArray()).any(::trusted)
 
+    /**
+     * The SHA-256 digests of the certificates [pkg] is signed with, upper-case
+     * hex without colons (the form `android:knownCerts` reads); empty when it
+     * is not installed. A rotated key's past certificates are included.
+     */
+    fun digests(pkg: String): List<String> = certificates(pkg).map { sha256(it.toByteArray()).uppercase() }.distinct()
+
+    /**
+     * Warns, once per package and reason in this process, that the suite app
+     * [pkg] was turned away ([why]), naming the certificates it presented:
+     * what an owner adds to the pinned list when a key is missing. Only the
+     * package and the digests are written.
+     */
+    internal fun refused(pkg: String, why: String) {
+        if (!warned.add("$own>$pkg>$why")) return
+        val presented = digests(pkg).joinToString(", ").ifEmpty { "no certificate (not installed)" }
+        log.warning("aduki: suite app $pkg $why; it is signed with $presented, neither this app's key nor a certificate pinned in $META")
+    }
+
     private fun same(pkg: String): Boolean =
         runCatching { pm.checkSignatures(pkg, own) == PackageManager.SIGNATURE_MATCH }.getOrDefault(false)
 
@@ -76,6 +97,19 @@ class Signers(context: Context, pinned: Collection<String> = pinnedOf(context)) 
     companion object {
         /** The manifest meta-data that names the pinned certificates (a string array). */
         const val META = "pro.aduki.suite.CERTS"
+
+        private val log: Logger = Logger.getLogger("pro.aduki")
+        private val warned: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+        /**
+         * The signing certificates of the installed package [packageName] as
+         * SHA-256 digests in the `knownCerts` form (upper-case hex, no colons),
+         * for a debug screen or a support script; empty when it is not installed.
+         */
+        fun describe(context: Context, packageName: String): List<String> = Signers(context, emptyList()).digests(packageName)
+
+        /** Forgets which refusals were already logged (tests). */
+        internal fun forgetWarnings() = warned.clear()
 
         /** The certificates pinned in [context]'s manifest ([META]), or none. */
         fun pinnedOf(context: Context): List<String> = runCatching {

@@ -82,7 +82,10 @@ class Broker : SuiteBrokerService() {
 When an account leaves the device (`AccountsCenter.removeFromDevice`, `signOutDevice`), the siblings are told before its entry goes, and each is waited for: `signedOut(group)`, then `removed(hex)` (0.8.1). `removed` also reaches a sibling whose session of the account is in another device group (it signed in with a password). `SuiteBroker.removed(hex)` returns the siblings that confirmed; a sibling on 0.8.0 does not know the call and is left out, so the app may tell it another way.
 
 ```xml
-<permission android:name="pro.aduki.permission.ACCOUNT_ACCESS" android:protectionLevel="signature" />
+<permission android:name="pro.aduki.permission.ACCOUNT_ACCESS"
+    android:protectionLevel="signature|knownSigner" android:knownCerts="@array/suite_certs"
+    tools:targetApi="s" />
+<meta-data android:name="pro.aduki.suite.CERTS" android:resource="@array/suite_certs" />
 <uses-permission android:name="pro.aduki.permission.ACCOUNT_ACCESS" />
 <service android:name=".Broker" android:exported="true"
     android:permission="pro.aduki.permission.ACCOUNT_ACCESS">
@@ -90,7 +93,27 @@ When an account leaves the device (`AccountsCenter.removeFromDevice`, `signOutDe
 </service>
 ```
 
-Every call goes through `Callers`. The calling uid must belong to a package in `packages`, and `PackageManager.checkSignatures` must report `SIGNATURE_MATCH` with this app. There is no debug bypass: a debug-signed APK next to a Play-signed one is refused.
+Every call goes through `Callers`. The calling uid must belong to a package in `packages`, and it must be signed like this app (`SIGNATURE_MATCH`) or with a certificate pinned in `pro.aduki.suite.CERTS` (1.0.3, `Signers`). There is no debug bypass: a debug-signed APK next to a Play-signed one is refused.
+
+### Play App Signing
+
+Play gives each app its own signing key, so Play installs of the suite never match each other's signature. Each app lists the suite's Play certificates (SHA-256) in a string array, used twice: as the `knownCerts` of `ACCOUNT_ACCESS` (Android 12 and later grant the permission to those signers), and as `pro.aduki.suite.CERTS`, which `Signers` reads for callers and for `SuiteBroker.installed()`. Below Android 12 the system grants the permission only to the same signature, so pinned siblings are trusted as callers but cannot be bound there.
+
+A digest is hex, any case, with or without colons. Listing an extra certificate admits nobody, because only its key holder can sign with it, so keep every value Play shows for an app rather than guessing which one devices receive.
+
+**Reading the digests of an install:**
+
+- `Signers.describe(context, packageName)` returns the installed package's digests in the `knownCerts` form (upper-case hex, no colons), for a debug screen or a support script.
+- `adb shell dumpsys package <package> | grep -A2 signatures` on a device.
+- Play Console › the app › Test and release › App integrity › App signing shows the app signing key. App bundle explorer › a version › Downloads › Signed, universal APK, then `apksigner verify --print-certs`, shows the exact certificate Play serves.
+
+**A wrong or stale list is logged, not silent.** When a sibling is refused, the SDK writes one warning per package and reason to the `pro.aduki` logger (`java.util.logging`), naming the package and the certificates it presented, and nothing else:
+
+```
+aduki: suite app pro.aduki.contacts was refused as a broker caller; it is signed with B3D184D7…, neither this app's key nor a certificate pinned in pro.aduki.suite.CERTS
+```
+
+It is written when `Callers` refuses a suite package, when `installed()` skips an installed sibling it does not trust, and when `bindService` throws `SecurityException` (the sibling's `knownCerts` do not list this app). Add the named digest to the list of the app that refused.
 
 Caller side:
 

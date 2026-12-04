@@ -126,6 +126,40 @@ class BrokerTest {
         assertTrue("a sibling signed alike is still bound", signers.bindable(CALENDAR))
     }
 
+    /** The warnings the SDK logs (`pro.aduki`) while [block] runs. */
+    private fun warnings(block: () -> Unit): List<String> {
+        val seen = mutableListOf<String>()
+        val handler = object : java.util.logging.Handler() {
+            override fun publish(r: java.util.logging.LogRecord) { if (r.level == java.util.logging.Level.WARNING) seen += r.message }
+            override fun flush() {}
+            override fun close() {}
+        }
+        val log = java.util.logging.Logger.getLogger("pro.aduki")
+        log.addHandler(handler)
+        try { block() } finally { log.removeHandler(handler) }
+        return seen
+    }
+
+    @Test
+    fun anUnpinnedSiblingLeavesOneWarningWithItsPackageAndCertificate() {
+        Signers.forgetWarnings()
+        val play = Signature(ByteArray(64) { 5 })
+        install(CONTACTS, 20_004, play)
+        val digest = Signers.sha256(play.toByteArray()).uppercase()
+        assertEquals(listOf(digest), Signers.describe(context, CONTACTS))
+        assertTrue("not installed: nothing", Signers.describe(context, "com.not.there").isEmpty())
+
+        val callers = Callers(context, listOf(MAIL, CALENDAR, CONTACTS))
+        val logged = warnings { repeat(3) { assertNull(callers.admit(20_004)) } }
+        assertEquals("one line however often it is refused: $logged", 1, logged.size)
+        assertTrue(logged.single(), CONTACTS in logged.single() && digest in logged.single())
+        assertTrue("no handle or account in the line", "@" !in logged.single())
+
+        assertTrue("a package outside the suite is not logged", warnings { assertNull(callers.admit(20_003)) }.isEmpty())
+        val pinned = Callers(context, listOf(MAIL, CALENDAR, CONTACTS), Signers(context, listOf(digest)))
+        assertTrue("a pinned sibling is admitted without a warning", warnings { assertEquals(CONTACTS, pinned.admit(20_004)) }.isEmpty())
+    }
+
     @Test
     fun aPinIsSixtyFourHexCharacters() {
         assertEquals("cd320381", Signers.digest("CD:32:03:81:" + "00:".repeat(27) + "00")?.take(8))

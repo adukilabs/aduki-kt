@@ -83,12 +83,12 @@ Add the Aduki SDK to `app/build.gradle.kts`:
 ```kotlin
 dependencies {
     // Aduki SDK facade (Maven Central & GitHub Packages)
-    implementation("pro.aduki:sdk:1.0.3")
-    implementation("pro.aduki:android:1.0.3") // Android-specific features (optional)
+    implementation("pro.aduki:sdk:1.0.4")
+    implementation("pro.aduki:android:1.0.4") // Android-specific features (optional)
 
     // Or via JitPack:
-    // implementation("com.github.adukilabs.aduki-kt:sdk:v1.0.3")
-    // implementation("com.github.adukilabs.aduki-kt:android:v1.0.3")
+    // implementation("com.github.adukilabs.aduki-kt:sdk:v1.0.4")
+    // implementation("com.github.adukilabs.aduki-kt:android:v1.0.4")
 
     // ObjectBox persistence
     implementation("io.objectbox:objectbox-kotlin:5.4.2")
@@ -108,8 +108,8 @@ If your application only needs specific subsystems, you can import individual mo
 
 | Module | Maven Central / GitHub Packages | JitPack | Purpose |
 | :--- | :--- | :--- | :--- |
-| **SDK Facade** | `pro.aduki:sdk:1.0.3` | `com.github.adukilabs.aduki-kt:sdk:v1.0.3` | The `Aduki` entry point |
-| **Android** | `pro.aduki:android:1.0.3` | `com.github.adukilabs.aduki-kt:android:v1.0.3` | Keystore DPoP key, account directory, suite sign-in broker and Accounts Center, Custom Tabs sign-in, passkeys (Android library, `minSdk` 26; depends on `sdk` since 0.8.0) |
+| **SDK Facade** | `pro.aduki:sdk:1.0.4` | `com.github.adukilabs.aduki-kt:sdk:v1.0.4` | The `Aduki` entry point |
+| **Android** | `pro.aduki:android:1.0.4` | `com.github.adukilabs.aduki-kt:android:v1.0.4` | Keystore DPoP key, account directory, suite sign-in broker and Accounts Center, Custom Tabs sign-in, passkeys (Android library, `minSdk` 26; depends on `sdk` since 0.8.0) |
 | **State** | `pro.aduki:state:1.0.0` | `com.github.adukilabs.aduki-kt:state:v1.0.0` | Repositories exposing `StateFlow` |
 | **Sync** | `pro.aduki:sync:1.0.0` | `com.github.adukilabs.aduki-kt:sync:v1.0.0` | RFC 7162 CONDSTORE synchronizer & Outbox |
 | **Store** | `pro.aduki:store:1.0.0` | `com.github.adukilabs.aduki-kt:store:v1.0.0` | ObjectBox entities |

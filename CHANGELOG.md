@@ -2,6 +2,12 @@
 
 From 1.0.0 the SDK follows semantic versioning: breaking changes only in a major release. Before 1.0.0, breaking changes could land in a minor release. The version is set by `release` in the root `build.gradle.kts` when a release is cut (see `CONTRIBUTING.md`).
 
+## 1.0.4 (2026-12-04)
+
+- `Signers.describe(context, packageName)`: an installed package's signing certificates as SHA-256 digests in the `knownCerts` form, for a debug screen or a support script (#159).
+- A suite app refused by `Callers`, skipped by `SuiteBroker.installed()`, or refusing a bind (`SecurityException`) now leaves one warning on the `pro.aduki` logger per package and reason, naming the package and the certificates it presented. Before, a wrong or stale pinned list failed silently (#159).
+- `docs/auth/suite.md`: Play App Signing, the pinned list, and how to read an install's digests.
+
 ## 1.0.3 (2026-12-04)
 
 - First-class partner apps (`pro.aduki.android.account.Partners`, default `com.lavernai.triviaconnect`): `Accounts.share` and new `AccountDirectory` entries also make the `pro.aduki.account` entries visible to the partner packages. A partner (another signing key) sees who is signed in, never a token.
