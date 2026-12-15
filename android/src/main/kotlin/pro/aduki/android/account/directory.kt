@@ -76,6 +76,7 @@ class AccountDirectory(
     private val manager: AccountManager = AccountManager.get(context),
     private val visibility: Visibility = Visibility.system(manager)
 ) {
+    private val store = Store(context, manager)
     private val app = context.applicationContext
     private val mirror = app.getSharedPreferences(MIRROR, Context.MODE_PRIVATE)
     private val local = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
@@ -121,9 +122,9 @@ class AccountDirectory(
         )
         val account = have?.first
         if (account == null || !account.name.equals(profile.handle, ignoreCase = true)) {
-            if (account != null) manager.removeAccountExplicitly(account)
+            if (account != null) store.removeAccountExplicitly(account)
             val created = Account(profile.handle, Accounts.TYPE)
-            if (!manager.addAccountExplicitly(created, null, bundle(merged))) write(created, merged)
+            if (!store.addAccountExplicitly(created, null, bundle(merged))) write(created, merged)
             Partners.with(packages).forEach { visibility.set(created, it, AccountManager.VISIBILITY_VISIBLE) }
         } else {
             write(account, merged)
@@ -148,7 +149,7 @@ class AccountDirectory(
     fun remove(hex: String): Boolean {
         val have = entries().firstOrNull { it.second.hex == hex }
         mirror.edit().remove(hex).commit()
-        have?.let { manager.removeAccountExplicitly(it.first) }
+        have?.let { store.removeAccountExplicitly(it.first) }
         local.tryEmit(Unit)
         return have != null
     }
@@ -156,7 +157,7 @@ class AccountDirectory(
     /** Removes every account (sign out of all accounts on this device). */
     @Synchronized
     fun clear() {
-        manager.getAccountsByType(Accounts.TYPE).forEach { manager.removeAccountExplicitly(it) }
+        store.getAccountsByType(Accounts.TYPE).forEach { store.removeAccountExplicitly(it) }
         mirror.edit().clear().commit()
         local.tryEmit(Unit)
     }
@@ -210,12 +211,12 @@ class AccountDirectory(
     @Synchronized
     fun migrate(profile: AccountProfile): Migration? {
         val handle = profile.handle
-        val legacy = manager.getAccountsByType(Accounts.TYPE).firstOrNull { account ->
-            val v = manager.getUserData(account, V)
-            val hex = manager.getUserData(account, HEX).orEmpty()
+        val legacy = store.getAccountsByType(Accounts.TYPE).firstOrNull { account ->
+            val v = store.getUserData(account, V)
+            val hex = store.getUserData(account, HEX).orEmpty()
             v != VERSION && (hex.equals(handle, ignoreCase = true) || account.name.equals(handle, ignoreCase = true))
         } ?: return null
-        val from = manager.getUserData(legacy, HEX).orEmpty().ifBlank { legacy.name }
+        val from = store.getUserData(legacy, HEX).orEmpty().ifBlank { legacy.name }
         val stored = DeviceAccount(
             profile = profile,
             linked = profile.center != null,
@@ -237,7 +238,7 @@ class AccountDirectory(
 
     /** True while an entry an older suite wrote (no version 2 data) is on the device. */
     fun needsMigration(): Boolean =
-        manager.getAccountsByType(Accounts.TYPE).any { manager.getUserData(it, V) != VERSION }
+        store.getAccountsByType(Accounts.TYPE).any { store.getUserData(it, V) != VERSION }
 
     /**
      * Accounts this app's mirror holds but the device has no entry for:
@@ -280,10 +281,10 @@ class AccountDirectory(
     }
 
     private fun entries(): List<Pair<Account, DeviceAccount>> =
-        manager.getAccountsByType(Accounts.TYPE).mapNotNull { account -> read(account)?.let { account to it } }
+        store.getAccountsByType(Accounts.TYPE).mapNotNull { account -> read(account)?.let { account to it } }
 
     private fun read(account: Account): DeviceAccount? {
-        fun get(key: String) = manager.getUserData(account, key)?.ifBlank { null }
+        fun get(key: String) = store.getUserData(account, key)?.ifBlank { null }
         val hex = get(HEX) ?: return null
         if (get(V) != VERSION) {
             // An older entry: what it has (the handle as hex until migrated).
@@ -345,7 +346,7 @@ class AccountDirectory(
 
     private fun bundle(a: DeviceAccount) = Bundle().apply { fields(a).forEach { (k, v) -> if (v != null) putString(k, v) } }
 
-    private fun write(account: Account, a: DeviceAccount) = fields(a).forEach { (k, v) -> manager.setUserData(account, k, v) }
+    private fun write(account: Account, a: DeviceAccount) = fields(a).forEach { (k, v) -> store.setUserData(account, k, v) }
 
     private fun remember(a: DeviceAccount) {
         val json = JSONObject()
