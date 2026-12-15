@@ -110,6 +110,19 @@ class AccountsCenter(
         rows.value = snapshot()
     }
 
+    /**
+     * Reads the accounts the installed siblings list ([SuiteBroker.directories]) into this app's directory, so an
+     * account signed in in one app is offered in the others even when the apps' signing keys differ and the system
+     * account list cannot be shared (Play App Signing). Entries already known are left alone. Returns how many were
+     * added; 0 without a broker or when no sibling answers.
+     */
+    suspend fun pullSiblings(): Int {
+        val link = broker ?: return 0
+        val added = link.directories().sumOf { directory.absorb(it) }
+        if (added > 0) reload()
+        return added
+    }
+
     /** Keeps [accounts] current with changes made by other apps or Settings, while [scope] lives. */
     fun watch(scope: CoroutineScope): Job = scope.launch {
         directory.changes().collect { rows.value = snapshot(it) }

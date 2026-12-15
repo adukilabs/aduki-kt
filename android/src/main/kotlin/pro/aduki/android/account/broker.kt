@@ -115,6 +115,14 @@ abstract class SuiteBrokerService : Service() {
      */
     protected open suspend fun removed(hex: String) {}
 
+    /**
+     * The accounts this app knows on the device, as JSON (identity only, no
+     * session or token), for a sibling that cannot read them from the system
+     * account list: apps signed with different keys (Play App Signing) cannot
+     * all write that list. Default: this app's [AccountDirectory].
+     */
+    protected open fun directory(): String = runCatching { AccountDirectory(this, packages).export() }.getOrDefault("[]")
+
     /** How long one call may take, ms. */
     protected open val timeout: Long = 15_000
 
@@ -123,7 +131,7 @@ abstract class SuiteBrokerService : Service() {
     private val binder = object : Binder() {
         override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
             if (code == INTERFACE_TRANSACTION) return super.onTransact(code, data, reply, flags)
-            if (code !in PING..REMOVED) return super.onTransact(code, data, reply, flags)
+            if (code !in PING..DIRECTORY) return super.onTransact(code, data, reply, flags)
             data.enforceInterface(DESCRIPTOR)
             val caller = guard.admit(Binder.getCallingUid())
             if (caller == null) {
@@ -162,6 +170,7 @@ abstract class SuiteBrokerService : Service() {
                         SIGNED_OUT -> { signedOut(first); reply?.writeInt(OK) }
                         ACTIVATE -> { activate(first); reply?.writeInt(OK) }
                         REMOVED -> { removed(first); reply?.writeInt(OK) }
+                        DIRECTORY -> reply?.apply { writeInt(OK); writeString(directory()) }
                     }
                 } catch (e: CancellationException) {
                     throw e
@@ -209,6 +218,7 @@ abstract class SuiteBrokerService : Service() {
         internal const val SIGNED_OUT = PING + 2
         internal const val ACTIVATE = PING + 3
         internal const val REMOVED = PING + 4
+        internal const val DIRECTORY = PING + 5
 
         internal const val OK = 0
         internal const val NO_SESSION = 1
@@ -340,7 +350,21 @@ class SuiteBroker(
     suspend fun removed(hex: String): List<String> =
         installed().filter { call(it, SuiteBrokerService.REMOVED, hex, "")?.status == SuiteBrokerService.OK }
 
-    internal class Answer(val status: Int, val flag: Boolean = false, val code: String? = null, val expiresIn: Long = 0)
+    /**
+     * The accounts each installed sibling lists ([SuiteBrokerService.directory]), one JSON array per sibling that
+     * answered. A sibling on an older aduki-kt does not know the call and is left out.
+     */
+    suspend fun directories(): List<String> = installed().mapNotNull { pkg ->
+        call(pkg, SuiteBrokerService.DIRECTORY, "", "")?.takeIf { it.status == SuiteBrokerService.OK }?.text
+    }
+
+    internal class Answer(
+        val status: Int,
+        val flag: Boolean = false,
+        val code: String? = null,
+        val expiresIn: Long = 0,
+        val text: String? = null
+    )
 
     // One transaction with [pkg]'s broker; null when it could not be bound or answered.
     private suspend fun call(pkg: String, code: Int, first: String, second: String): Answer? = withContext(Dispatchers.IO) {
@@ -359,6 +383,7 @@ class SuiteBroker(
                         status != SuiteBrokerService.OK -> Answer(status)
                         code == SuiteBrokerService.PING -> Answer(status, flag = reply.readInt() == 1)
                         code == SuiteBrokerService.HANDOFF -> Answer(status, code = reply.readString(), expiresIn = reply.readLong())
+                        code == SuiteBrokerService.DIRECTORY -> Answer(status, text = reply.readString())
                         else -> Answer(status)
                     }
                 } catch (e: Exception) {
