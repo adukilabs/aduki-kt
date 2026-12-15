@@ -84,6 +84,7 @@ class Accounts(
     private val center: CenterStore = CenterStore(context, mode.vault),
     private val visibility: Visibility = Visibility.system(manager)
 ) {
+    private val store = Store(context, manager)
     private val packageName: String = context.packageName
     private val tokensPrefs = context.applicationContext.getSharedPreferences(TOKENS, Context.MODE_PRIVATE)
 
@@ -132,7 +133,7 @@ class Accounts(
     )
 
     /** All entries of this type, personal first then by handle. */
-    fun list(): List<Entry> = manager.getAccountsByType(TYPE).mapNotNull(::read)
+    fun list(): List<Entry> = store.getAccountsByType(TYPE).mapNotNull(::read)
         .sortedWith(compareByDescending<Entry> { it.personal }.thenBy { it.handle })
 
     fun find(hex: String): Entry? = list().firstOrNull { it.hex == hex }
@@ -143,11 +144,11 @@ class Accounts(
         when (mode) {
             is Mode.Shared -> {
                 dropLegacyCopy(hex) // a 0.5.x private copy would go stale
-                manager.setUserData(entry.account, SAVED, now.toString())
-                manager.setUserData(entry.account, EXPIRES, tokens.expires)
-                manager.setUserData(entry.account, SESSION, tokens.session)
-                manager.setPassword(entry.account, tokens.refresh.ifEmpty { null })
-                manager.setAuthToken(entry.account, ACCESS, tokens.token.ifEmpty { null })
+                store.setUserData(entry.account, SAVED, now.toString())
+                store.setUserData(entry.account, EXPIRES, tokens.expires)
+                store.setUserData(entry.account, SESSION, tokens.session)
+                store.setPassword(entry.account, tokens.refresh.ifEmpty { null })
+                store.setAuthToken(entry.account, ACCESS, tokens.token.ifEmpty { null })
             }
             is Mode.Own -> {
                 val json = JSONObject().apply {
@@ -161,7 +162,7 @@ class Accounts(
                 // commit(), not apply(): a rotated refresh token that is lost
                 // when the process dies is a signed-out app (or a revoked session).
                 tokensPrefs.edit().putString(hex, json.toString()).commit()
-                manager.setUserData(entry.account, own(packageName), now.toString())
+                store.setUserData(entry.account, own(packageName), now.toString())
             }
         }
         return true
@@ -177,8 +178,8 @@ class Accounts(
         return when (mode) {
             is Mode.Shared -> {
                 dropLegacyCopy(hex)
-                val access = manager.peekAuthToken(entry.account, ACCESS).orEmpty()
-                val refresh = manager.getPassword(entry.account).orEmpty()
+                val access = store.peekAuthToken(entry.account, ACCESS).orEmpty()
+                val refresh = store.getPassword(entry.account).orEmpty()
                 when {
                     access.startsWith(SEALED) || refresh.startsWith(SEALED) -> Stored.Sealed
                     access.isEmpty() && refresh.isEmpty() -> Stored.Missing
@@ -186,10 +187,10 @@ class Accounts(
                         Tokens(
                             token = access,
                             refresh = refresh,
-                            expires = manager.getUserData(entry.account, EXPIRES).orEmpty(),
-                            session = manager.getUserData(entry.account, SESSION).orEmpty()
+                            expires = store.getUserData(entry.account, EXPIRES).orEmpty(),
+                            session = store.getUserData(entry.account, SESSION).orEmpty()
                         ),
-                        manager.getUserData(entry.account, SAVED)?.toLongOrNull() ?: 0L
+                        store.getUserData(entry.account, SAVED)?.toLongOrNull() ?: 0L
                     )
                 }
             }
@@ -220,8 +221,8 @@ class Accounts(
         val current = read(hex)
         if (mode !is Mode.Own || current !is Stored.Missing) return current
         val entry = find(hex) ?: return Stored.Missing
-        val rawAccess = manager.peekAuthToken(entry.account, ACCESS).orEmpty()
-        val rawRefresh = manager.getPassword(entry.account).orEmpty()
+        val rawAccess = store.peekAuthToken(entry.account, ACCESS).orEmpty()
+        val rawRefresh = store.getPassword(entry.account).orEmpty()
         if (rawAccess.isEmpty() && rawRefresh.isEmpty()) return Stored.Missing
         if (mode.vault != null && !(rawRefresh.startsWith(SEALED) || rawAccess.startsWith(SEALED))) return Stored.Sealed
         val access = open(rawAccess) ?: return Stored.Sealed
@@ -229,12 +230,12 @@ class Accounts(
         val tokens = Tokens(
             token = access,
             refresh = refresh,
-            expires = manager.getUserData(entry.account, EXPIRES).orEmpty(),
-            session = manager.getUserData(entry.account, SESSION).orEmpty()
+            expires = store.getUserData(entry.account, EXPIRES).orEmpty(),
+            session = store.getUserData(entry.account, SESSION).orEmpty()
         )
         save(hex, tokens)
-        manager.setPassword(entry.account, null)
-        if (rawAccess.isNotEmpty()) manager.invalidateAuthToken(TYPE, rawAccess)
+        store.setPassword(entry.account, null)
+        if (rawAccess.isNotEmpty()) store.invalidateAuthToken(TYPE, rawAccess)
         return read(hex)
     }
 
@@ -248,12 +249,12 @@ class Accounts(
         when (mode) {
             is Mode.Shared -> {
                 dropLegacyCopy(hex)
-                manager.peekAuthToken(entry.account, ACCESS)?.let { manager.invalidateAuthToken(TYPE, it) }
-                manager.setPassword(entry.account, null)
+                store.peekAuthToken(entry.account, ACCESS)?.let { store.invalidateAuthToken(TYPE, it) }
+                store.setPassword(entry.account, null)
             }
             is Mode.Own -> {
                 tokensPrefs.edit().remove(hex).apply()
-                manager.setUserData(entry.account, own(packageName), null)
+                store.setUserData(entry.account, own(packageName), null)
             }
         }
     }
@@ -268,7 +269,7 @@ class Accounts(
         if (mode !is Mode.Own) return null
         val stored = tokensPrefs.getString(hex, null) ?: return null
         tokensPrefs.edit().remove(hex).commit()
-        find(hex)?.let { manager.setUserData(it.account, own(packageName), null) }
+        find(hex)?.let { store.setUserData(it.account, own(packageName), null) }
         val json = runCatching { JSONObject(stored) }.getOrNull() ?: return null
         val access = open(json.optString("token")) ?: return null
         val refresh = open(json.optString("refresh")) ?: return null
@@ -303,7 +304,7 @@ class Accounts(
     fun invalidate(hex: String) {
         val entry = find(hex) ?: return
         when (mode) {
-            is Mode.Shared -> manager.peekAuthToken(entry.account, ACCESS)?.let { manager.invalidateAuthToken(TYPE, it) }
+            is Mode.Shared -> store.peekAuthToken(entry.account, ACCESS)?.let { store.invalidateAuthToken(TYPE, it) }
             is Mode.Own -> tokensPrefs.getString(hex, null)?.let { stored ->
                 runCatching {
                     val json = JSONObject(stored)
@@ -323,7 +324,7 @@ class Accounts(
      */
     fun pending(hex: String): String? {
         val entry = find(hex) ?: return null
-        val raw = manager.getUserData(entry.account, slot(packageName)) ?: return null
+        val raw = store.getUserData(entry.account, slot(packageName)) ?: return null
         return runCatching { JSONObject(raw).getString("code") }.getOrNull()?.ifBlank { null }
     }
 
@@ -335,7 +336,7 @@ class Accounts(
     fun settle(hex: String, code: String): Boolean {
         val entry = find(hex) ?: return false
         if (pending(hex) != code) return false
-        manager.setUserData(entry.account, slot(packageName), null)
+        store.setUserData(entry.account, slot(packageName), null)
         return true
     }
 
@@ -480,22 +481,22 @@ class Accounts(
     }
 
     private fun read(account: Account): Entry? {
-        val hex = manager.getUserData(account, HEX) ?: return null
+        val hex = store.getUserData(account, HEX) ?: return null
         return Entry(
             account = account,
             hex = hex,
             handle = account.name,
-            personal = manager.getUserData(account, PERSONAL) == "true",
-            tenant = manager.getUserData(account, TENANT),
-            unlock = manager.getUserData(account, UNLOCK) ?: "self",
-            center = manager.getUserData(account, CENTER).orEmpty()
+            personal = store.getUserData(account, PERSONAL) == "true",
+            tenant = store.getUserData(account, TENANT),
+            unlock = store.getUserData(account, UNLOCK) ?: "self",
+            center = store.getUserData(account, CENTER).orEmpty()
         )
     }
 
     // Removing the account deletes its password, auth tokens and user data with it.
     private fun drop(entry: Entry) {
         tokensPrefs.edit().remove(entry.hex).apply()
-        manager.removeAccountExplicitly(entry.account)
+        store.removeAccountExplicitly(entry.account)
     }
 
     private fun seal(text: String): String = mode.vault?.sealText(text) ?: text

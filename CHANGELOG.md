@@ -2,6 +2,10 @@
 
 From 1.0.0 the SDK follows semantic versioning: breaking changes only in a major release. Before 1.0.0, breaking changes could land in a minor release. The version is set by `release` in the root `build.gradle.kts` when a release is cut (see `CONTRIBUTING.md`).
 
+## 1.1.1 (2026-12-15)
+
+- **Signing in no longer fails when Android refuses the shared account entry.** Android lets an app write accounts of a type only when its signature matches the app that owns the type's authenticator. The suite's apps have different Play App Signing keys and another app of the publisher can register the authenticator first, so `AccountManager.addAccountExplicitly` threw `SecurityException` after a correct password and the app showed "<handle> could not be opened". `Accounts` and `AccountDirectory` now keep such an entry in the app's private file (`pro.aduki.account.local`) and read it back from there; reads and writes the system refuses are logged once on the `pro.aduki` logger and treated as absent. Sharing the entry with another app is lost in that case (the other app opens the account through the broker); nothing changes where the system accepts the write.
+
 ## 1.1.0 (2026-12-04)
 
 - **The broker permission is per app (#158).** Android lets only one package declare a permission name, so the one shared `pro.aduki.permission.ACCOUNT_ACCESS` the docs showed made every suite app after the first fail to install (`INSTALL_FAILED_DUPLICATE_PERMISSION`). Each app now declares `<its package>.permission.ACCOUNT_ACCESS`, protects its broker with it and requests each sibling's. The manifest sample in `SuiteBrokerService` and `docs/auth/suite.md` show this. `SuiteBrokerService.permissionOf(packageName)` returns the name, and `SuiteBrokerService.PERMISSION` is deprecated. The SDK never read it, so nothing else changes.
