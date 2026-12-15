@@ -285,4 +285,20 @@ class DirectoryTest {
             server.shutdown()
         }
     }
+
+    @Test
+    fun aSiblingsListIsTakenInOnceAndNeverCarriesASession() {
+        directory.upsert(ada.copy(session = "s-secret"), linked = true)
+        directory.upsert(work, linked = true)
+        val json = directory.export()
+        assertFalse("a session never leaves the app", json.contains("s-secret"))
+
+        directory.clear()
+        assertEquals(2, directory.absorb(json))
+        assertEquals(listOf("00a1", "00b2"), directory.list().map { it.hex }.sorted())
+        assertEquals("ada@aduki.me", directory.find("00a1")?.profile?.handle)
+        assertEquals("Acme", directory.find("00b2")?.profile?.tenant?.name)
+        assertEquals("a second take adds nothing", 0, directory.absorb(json))
+        assertEquals("junk adds nothing", 0, directory.absorb("not json"))
+    }
 }

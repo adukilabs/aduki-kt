@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
+import org.json.JSONArray
 import org.json.JSONObject
 import pro.aduki.core.models.AccountProfile
 import pro.aduki.core.models.CenterView
@@ -283,8 +284,11 @@ class AccountDirectory(
     private fun entries(): List<Pair<Account, DeviceAccount>> =
         store.getAccountsByType(Accounts.TYPE).mapNotNull { account -> read(account)?.let { account to it } }
 
-    private fun read(account: Account): DeviceAccount? {
-        fun get(key: String) = store.getUserData(account, key)?.ifBlank { null }
+    private fun read(account: Account): DeviceAccount? =
+        parse(account.name) { key -> store.getUserData(account, key) }
+
+    private fun parse(name: String, userData: (String) -> String?): DeviceAccount? {
+        fun get(key: String) = userData(key)?.ifBlank { null }
         val hex = get(HEX) ?: return null
         if (get(V) != VERSION) {
             // An older entry: what it has (the handle as hex until migrated).
@@ -292,7 +296,7 @@ class AccountDirectory(
             return DeviceAccount(
                 AccountProfile(
                     hex = hex,
-                    handle = account.name,
+                    handle = name,
                     kind = if (personal) AccountProfile.Kind.Personal else AccountProfile.Kind.Member,
                     center = get(CENTER),
                     unlock = get(UNLOCK) ?: "self"
@@ -304,7 +308,7 @@ class AccountDirectory(
         return DeviceAccount(
             profile = AccountProfile(
                 hex = hex,
-                handle = get(HANDLE) ?: account.name,
+                handle = get(HANDLE) ?: name,
                 name = get(NAME).orEmpty(),
                 kind = AccountProfile.Kind.of(get(KIND)),
                 tenant = tenant,
@@ -342,6 +346,31 @@ class AccountDirectory(
             REMOVED_BY to a.removedBy,
             REFUSAL to a.refusal?.name
         )
+    }
+
+    /** The accounts of [list] as JSON for a sibling's broker call: identity only, never a session or a token. */
+    internal fun export(): String = JSONArray().apply {
+        list().forEach { a -> put(JSONObject().apply { fields(a).forEach { (k, v) -> if (v != null) put(k, v) } }) }
+    }.toString()
+
+    /**
+     * Adds the accounts a sibling listed ([export]) that this directory does not have, as devices entries without a
+     * session here (this app opens one through the broker). Entries it already has are left alone. Returns how many
+     * were added.
+     */
+    @Synchronized
+    internal fun absorb(json: String): Int {
+        val array = runCatching { JSONArray(json) }.getOrNull() ?: return 0
+        val known = entries().map { it.second.hex }.toSet()
+        var added = 0
+        for (i in 0 until array.length()) {
+            val o = array.optJSONObject(i) ?: continue
+            val entry = parse(o.optString(HANDLE)) { key -> o.optString(key).ifBlank { null } } ?: continue
+            if (entry.hex in known || entry.profile.handle.isBlank()) continue
+            upsert(entry.profile, entry.linked, entry.removedBy, entry.refusal)
+            added++
+        }
+        return added
     }
 
     private fun bundle(a: DeviceAccount) = Bundle().apply { fields(a).forEach { (k, v) -> if (v != null) putString(k, v) } }

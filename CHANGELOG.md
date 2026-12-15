@@ -2,6 +2,10 @@
 
 From 1.0.0 the SDK follows semantic versioning: breaking changes only in a major release. Before 1.0.0, breaking changes could land in a minor release. The version is set by `release` in the root `build.gradle.kts` when a release is cut (see `CONTRIBUTING.md`).
 
+## 1.1.2 (2026-12-15)
+
+- **Accounts signed in in one app are offered in the others when the apps' signing keys differ.** With Play App Signing each suite app has its own key and only one of them may write the shared system account list, so since 1.1.1 an account kept privately by one app was invisible to its siblings. `SuiteBrokerService` answers a new `DIRECTORY` call with the accounts it knows (identity only, never a session or token), `SuiteBroker.directories()` reads them and `AccountsCenter.pullSiblings()` takes the missing ones into the app's own directory, from where the app opens a session through the existing handoff. An older sibling does not know the call and is left out.
+
 ## 1.1.1 (2026-12-15)
 
 - **Signing in no longer fails when Android refuses the shared account entry.** Android lets an app write accounts of a type only when its signature matches the app that owns the type's authenticator. The suite's apps have different Play App Signing keys and another app of the publisher can register the authenticator first, so `AccountManager.addAccountExplicitly` threw `SecurityException` after a correct password and the app showed "<handle> could not be opened". `Accounts` and `AccountDirectory` now keep such an entry in the app's private file (`pro.aduki.account.local`) and read it back from there; reads and writes the system refuses are logged once on the `pro.aduki` logger and treated as absent. Sharing the entry with another app is lost in that case (the other app opens the account through the broker); nothing changes where the system accepts the write.
